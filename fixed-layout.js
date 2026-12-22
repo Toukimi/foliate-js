@@ -88,9 +88,18 @@ export class FixedLayout extends HTMLElement {
         iframe.setAttribute('part', 'filter')
         this.#root.append(element)
         if (!src) return { blank: true, element, iframe }
-        return new Promise(resolve => {
+        return new Promise((resolve, reject) => {
             iframe.addEventListener('load', () => {
                 const doc = iframe.contentDocument
+                // Tint patch: on opaque/file origins the blob: section frame is
+                // cross-origin, so `contentDocument` is null. `getViewport`
+                // would throw inside this listener and leave the promise
+                // forever pending (the reader silently hangs). Reject instead
+                // so the failure surfaces as a load error.
+                if (!doc) {
+                    reject(new Error(`failed to load section ${index}: iframe document is inaccessible (cross-origin frame; is the host on an opaque origin?)`))
+                    return
+                }
                 this.dispatchEvent(new CustomEvent('load', { detail: { doc, index } }))
                 const { width, height } = getViewport(doc, this.defaultViewport)
                 resolve({

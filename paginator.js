@@ -252,9 +252,19 @@ class View {
     }
     async load(src, afterLoad, beforeRender) {
         if (typeof src !== 'string') throw new Error(`${src} is not string`)
-        return new Promise(resolve => {
+        return new Promise((resolve, reject) => {
             this.#iframe.addEventListener('load', () => {
                 const doc = this.document
+                // Tint patch: on opaque/file origins the blob: section frame is
+                // cross-origin, so `contentDocument` is null. Reading it would
+                // throw inside this listener and leave the promise forever
+                // pending (the reader silently hangs). Reject instead so the
+                // failure surfaces as a load error. Hosts must run on a real
+                // http(s) origin for blob frames to be same-origin.
+                if (!doc) {
+                    reject(new Error(`failed to load section: iframe document is inaccessible (cross-origin frame; is the host on an opaque origin?)`))
+                    return
+                }
                 afterLoad?.(doc)
 
                 // it needs to be visible for Firefox to get computed style
@@ -1060,14 +1070,20 @@ export class Paginator extends HTMLElement {
     async #turnPage(dir, distance) {
         if (this.#locked) return
         this.#locked = true
-        const prev = dir === -1
-        const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))
-        if (shouldGo) await this.#goTo({
-            index: this.#adjacentIndex(dir),
-            anchor: prev ? () => 1 : () => 0,
-        })
-        if (shouldGo || !this.hasAttribute('animated')) await wait(100)
-        this.#locked = false
+        // Tint patch: release the lock also when loading fails (load() rejects
+        // on inaccessible section documents) so the renderer stays navigable
+        // after an explicit error instead of silently wedging.
+        try {
+            const prev = dir === -1
+            const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))
+            if (shouldGo) await this.#goTo({
+                index: this.#adjacentIndex(dir),
+                anchor: prev ? () => 1 : () => 0,
+            })
+            if (shouldGo || !this.hasAttribute('animated')) await wait(100)
+        } finally {
+            this.#locked = false
+        }
     }
     prev(distance) {
         return this.#turnPage(-1, distance)
