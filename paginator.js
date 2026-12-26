@@ -847,8 +847,19 @@ export class Paginator extends HTMLElement {
             if (this.#touchScrolled) e.preventDefault()
             return
         }
-        e.preventDefault()
         const touch = e.changedTouches[0]
+        if (!this.#touchScrolled) {
+            // Before the gesture becomes a drag, keep sub-threshold movements
+            // unprevented: calling preventDefault here reclassifies the whole
+            // touch sequence as a pan and suppresses the synthesized click
+            // (WebKit), which kills tap navigation and toolbar toggling on
+            // touch readers. Taps move less than the slop; real drags cross
+            // it and take over below.
+            const x0 = state.x, y0 = state.y
+            if (x0 != null && y0 != null
+                && Math.hypot(x0 - touch.screenX, y0 - touch.screenY) < 10) return
+        }
+        e.preventDefault()
         const x = touch.screenX, y = touch.screenY
         const dx = state.x - x, dy = state.y - y
         const dt = e.timeStamp - state.t
