@@ -566,7 +566,15 @@ export class Paginator extends HTMLElement {
         this.#footer = this.#root.getElementById('footer')
 
         this.#observer.observe(this.#container)
-        this.#container.addEventListener('scroll', () => this.dispatchEvent(new Event('scroll')))
+        // Tint patch (2026-12-27, tint fix/lookup-capture-audit): re-dispatch the
+        // container scroll as composed+bubbling so it escapes the closed shadow
+        // root and reaches host-document scroll listeners (capture phase). The
+        // host's floating-card light-dismiss (apps/desktop FloatingContentHost)
+        // closes the lookup card on EPUB scrolling/page turns — without this the
+        // event dies inside the shadow tree and the card never dismisses. Replay
+        // this hunk when upgrading the vendored foliate-js.
+        this.#container.addEventListener('scroll', () =>
+            this.dispatchEvent(new Event('scroll', { composed: true, bubbles: true })))
         this.#container.addEventListener('scroll', debounce(() => {
             if (this.scrolled) {
                 if (this.#justAnchored) this.#justAnchored = false
